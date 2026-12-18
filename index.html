@@ -142,9 +142,9 @@ function send() {
   state.ocupado = true;
   $('texto').value = ''; addMsg(text, 'yo');
   $('enviar').disabled = true; $('mic').disabled = true;
-  addInfo('Guardando…');
+  var aviso = document.createElement('div'); aviso.className = 'info'; aviso.textContent = 'Guardando…'; $('chat').appendChild(aviso); $('chat').scrollTop = 1e9;
   api('chat', [state.tab, state.row, state.history, text, $('quien').value]).then(function (r) {
-    $('chat').lastChild.remove();
+    aviso.remove();
     state.history.push({ role:'user', text:text });
     state.history.push({ role:'model', text:JSON.stringify({ reply:r.reply }) });
     addMsg(r.reply, 'bot');
@@ -152,6 +152,7 @@ function send() {
     renderFicha(r.ficha, r.saved);
     if (r.estado === 'Completa') loadProducts(state.row);
   }).catch(function (e) {
+    aviso.remove();
     addInfo('No se pudo guardar: ' + e.message);
   }).then(function () { state.ocupado = false; $('enviar').disabled = false; $('mic').disabled = false; });
 }
