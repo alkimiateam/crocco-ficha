@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Asistente Crocco · Ficha técnica</title>
+<style>
+  :root { --verde:#307679; --gris:#f2f2f2; --borde:#ddd; --rojo:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Arial, sans-serif; font-size:16px; color:#222; background:#fff; }
+  header { background:var(--verde); color:#fff; padding:12px 14px; }
+  header h1 { margin:0; font-size:18px; }
+  .wrap { max-width:720px; margin:0 auto; padding:12px; }
+  label { font-size:13px; color:#555; display:block; margin:8px 0 4px; }
+  select, textarea, button { font:inherit; }
+  select { width:100%; padding:10px; border:1px solid var(--borde); border-radius:8px; background:#fff; }
+  .fila { display:flex; gap:8px; }
+  .fila > * { flex:1; }
+  details { margin-top:12px; border:1px solid var(--borde); border-radius:8px; }
+  summary { padding:10px; cursor:pointer; font-weight:bold; }
+  .campo { display:flex; justify-content:space-between; gap:10px; padding:6px 10px; border-top:1px solid var(--gris); font-size:13px; }
+  .campo .n { color:#555; flex:0 0 45%; }
+  .campo .v { text-align:right; }
+  .vacio { color:#b33; }
+  .nuevo { background:#e8f5e9; }
+  #chat { margin-top:12px; border:1px solid var(--borde); border-radius:8px; padding:10px; height:36vh; overflow-y:auto; background:#fafafa; }
+  .msg { margin:6px 0; padding:9px 12px; border-radius:12px; max-width:88%; white-space:pre-wrap; }
+  .yo { background:#dcefee; margin-left:auto; }
+  .bot { background:#fff; border:1px solid var(--borde); }
+  .info { font-size:12px; color:#666; text-align:center; margin:4px 0; }
+  #mic { display:block; width:100%; margin-top:12px; padding:18px; border:0; border-radius:14px; background:var(--verde); color:#fff; font-size:20px; font-weight:bold; cursor:pointer; }
+  #mic.grabando { background:var(--rojo); animation: pulso 1.2s infinite; }
+  @keyframes pulso { 50% { opacity:.75; } }
+  #mic:disabled { opacity:.5; }
+  .entrada { display:flex; gap:8px; margin-top:10px; align-items:flex-end; }
+  textarea { flex:1; min-height:48px; max-height:140px; padding:10px; border:1px solid var(--borde); border-radius:8px; resize:vertical; }
+  .btn { border:0; border-radius:8px; padding:12px 14px; background:#555; color:#fff; cursor:pointer; }
+  .btn:disabled { opacity:.5; }
+  .estado { display:inline-block; padding:2px 8px; border-radius:10px; font-size:12px; background:var(--gris); }
+  .estado.Completa { background:#c8edc8; } .estado.Falta { background:#fcd9d9; } .estado.En { background:#fff2bf; }
+</style>
+</head>
+<body>
+<header><h1>Asistente Crocco · Ficha técnica</h1></header>
+<div class="wrap">
+  <div class="fila">
+    <div>
+      <label>Quién carga</label>
+      <select id="quien"><option>Kari</option><option>Flor</option><option>Agos</option></select>
+    </div>
+    <div>
+      <label>Categoría</label>
+      <select id="tab"><option>Carteras</option><option>Calzado</option><option>Accesorios</option></select>
+    </div>
+  </div>
+  <label>Producto <span id="avance" class="info"></span></label>
+  <select id="producto"></select>
+
+  <details id="fichaBox">
+    <summary>Ver ficha <span id="estado" class="estado"></span></summary>
+    <div id="ficha"></div>
+  </details>
+
+  <div id="chat"></div>
+
+  <button id="mic">🎤 Tocá para hablar</button>
+
+  <div class="entrada">
+    <textarea id="texto" placeholder="Acá aparece lo que decís. También podés escribir."></textarea>
+    <button id="enviar" class="btn">Enviar</button>
+  </div>
+  <p class="info">Lo que digas se guarda solo en la planilla. Si te equivocás, decilo y se corrige.</p>
+</div>
+
+<script>
+var API_URL = 'https://script.google.com/macros/s/AKfycbzVGaGpIQoOT9LKq4bzkaPwjbyq1eYsEsGr8yOlFqz_--z7zSRwtOx51Fca6WtVlhmX/exec';
+var TOKEN = 'aM9PiHV_NLhgeLkMZwcvYGQy';
+var state = { tab:'Carteras', row:null, history:[], products:[], ocupado:false };
+var $ = function (id) { return document.getElementById(id); };
+
+function api(fn, args) {
+  return fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ token: TOKEN, fn: fn, args: args || [] })
+  }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.ok) throw new Error(j.error);
+    return j.result;
+  });
+}
+
+function addMsg(text, who) {
+  var d = document.createElement('div');
+  d.className = 'msg ' + who; d.textContent = text;
+  $('chat').appendChild(d); $('chat').scrollTop = 1e9;
+}
+function addInfo(text) {
+  var d = document.createElement('div'); d.className = 'info'; d.textContent = text;
+  $('chat').appendChild(d); $('chat').scrollTop = 1e9;
+}
+
+function loadProducts(selectRow) {
+  return api('getProducts', [state.tab]).then(function (list) {
+    state.products = list;
+    var done = list.filter(function (p) { return p.estado === 'Completa'; }).length;
+    $('avance').textContent = '(' + done + ' de ' + list.length + ' completas)';
+    $('producto').innerHTML = list.map(function (p) {
+      var mark = p.estado === 'Completa' ? '✅ ' : p.estado === 'Falta un dato' ? '⚠️ ' : p.estado === 'En curso' ? '✏️ ' : '';
+      return '<option value="' + p.row + '">' + mark + escapeHtml(p.name) + '</option>';
+    }).join('');
+    var row = selectRow || (list.filter(function (p) { return p.estado !== 'Completa'; })[0] || list[0] || {}).row;
+    if (row) { $('producto').value = row; openProduct(Number(row)); }
+  }).catch(function (e) { addInfo('No se pudo cargar la lista: ' + e.message); });
+}
+
+function renderFicha(f, nuevos) {
+  nuevos = nuevos || [];
+  var est = (f.fields.filter(function (x) { return x.name === 'Estado'; })[0] || {}).value || 'Pendiente';
+  $('estado').textContent = est; $('estado').className = 'estado ' + est.split(' ')[0];
+  $('ficha').innerHTML = f.fields.filter(function (x, i) { return i > 0; }).map(function (x) {
+    var cls = 'campo' + (nuevos.indexOf(x.name) >= 0 ? ' nuevo' : '');
+    var v = x.value ? escapeHtml(x.value) : '<span class="vacio">falta</span>';
+    return '<div class="' + cls + '"><span class="n">' + escapeHtml(x.name) + '</span><span class="v">' + v + '</span></div>';
+  }).join('');
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+function openProduct(row) {
+  state.row = row; state.history = [];
+  $('chat').innerHTML = '';
+  api('getProduct', [state.tab, row]).then(function (f) {
+    renderFicha(f);
+    var faltan = f.fields.filter(function (x) { return !x.locked && !x.value && ['Completó','Fecha','Dudas o falta'].indexOf(x.name) < 0; }).length;
+    addMsg('Vamos con ' + f.name + '. Faltan ' + faltan + ' datos. Tocá el micrófono y contame lo que sepas (medidas, materiales, cómo se lleva…). Te voy preguntando lo que falte.', 'bot');
+  }).catch(function (e) { addInfo('No se pudo abrir el producto: ' + e.message); });
+}
+
+function send() {
+  var text = $('texto').value.trim();
+  if (!text || !state.row || state.ocupado) return;
+  state.ocupado = true;
+  $('texto').value = ''; addMsg(text, 'yo');
+  $('enviar').disabled = true; $('mic').disabled = true;
+  addInfo('Guardando…');
+  api('chat', [state.tab, state.row, state.history, text, $('quien').value]).then(function (r) {
+    $('chat').lastChild.remove();
+    state.history.push({ role:'user', text:text });
+    state.history.push({ role:'model', text:JSON.stringify({ reply:r.reply }) });
+    addMsg(r.reply, 'bot');
+    if (r.saved.length) addInfo('Guardado en la planilla: ' + r.saved.join(', '));
+    renderFicha(r.ficha, r.saved);
+    if (r.estado === 'Completa') loadProducts(state.row);
+  }).catch(function (e) {
+    addInfo('No se pudo guardar: ' + e.message);
+  }).then(function () { state.ocupado = false; $('enviar').disabled = false; $('mic').disabled = false; });
+}
+
+// Micrófono: tocar para empezar a hablar, tocar de nuevo para terminar y enviar.
+var Rec = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, base = '', finalTxt = '';
+function micListo() { $('mic').classList.remove('grabando'); $('mic').textContent = '🎤 Tocá para hablar'; }
+$('mic').onclick = function () {
+  if (!Rec) { addInfo('Este navegador no permite dictar. Abrí la página con Chrome o Safari.'); return; }
+  if (rec) { rec.stop(); return; }
+  rec = new Rec(); rec.lang = 'es-AR'; rec.interimResults = true; rec.continuous = true;
+  base = $('texto').value ? $('texto').value + ' ' : ''; finalTxt = '';
+  rec.onresult = function (e) {
+    var fin = '', tmp = '';
+    for (var i = 0; i < e.results.length; i++) {
+      if (e.results[i].isFinal) fin += e.results[i][0].transcript; else tmp += e.results[i][0].transcript;
+    }
+    finalTxt = fin;
+    $('texto').value = base + fin + tmp;
+  };
+  rec.onerror = function (e) {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') addInfo('Hay que darle permiso al micrófono. Tocá "Permitir" cuando lo pregunte el navegador.');
+    else if (e.error !== 'no-speech' && e.error !== 'aborted') addInfo('Micrófono: ' + e.error + '. Probá de nuevo.');
+  };
+  rec.onend = function () { rec = null; micListo(); if ($('texto').value.trim()) send(); };
+  try { rec.start(); } catch (err) { rec = null; addInfo('No se pudo prender el micrófono: ' + err.message); return; }
+  $('mic').classList.add('grabando'); $('mic').textContent = '⏹ Te escucho… tocá cuando termines';
+};
+
+$('enviar').onclick = send;
+$('texto').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+$('tab').onchange = function () { state.tab = $('tab').value; loadProducts(); };
+$('producto').onchange = function () { openProduct(Number($('producto').value)); };
+$('quien').value = localStorage.getItem('quien') || 'Kari';
+$('quien').onchange = function () { localStorage.setItem('quien', $('quien').value); };
+loadProducts();
+</script>
+</body>
+</html>
